@@ -1,187 +1,236 @@
 <!DOCTYPE html>
-<!--
-  ============================================================
-  PROJETO FINAL — Mostruário 3D (RV + RA)
-  ------------------------------------------------------------
-  Uma galeria virtual que você personaliza editando APENAS a lista ACERVO
-  (no <script> lá embaixo). Cada item vira um pedestal com modelo, título e um
-  painel de informações que aparece ao clicar.
-
-  Recursos reunidos de todo o curso:
-   • environment + movement-controls + checkpoint (RV, exemplo 07)
-   • laser-controls, cursor de olhar e mouse (exemplos 05 e 07)
-   • ajustar-tamanho (modelos de qualquer unidade, exercício 2)
-   • botões "VR" e "AR": em RA (Android/Quest) o cenário some e o acervo
-     aparece à sua volta, no seu espaço real (hide-on-enter-ar).
-   • Componentes próprios criados POR JAVASCRIPT a partir de dados (exemplo 06).
-
-  Para personalizar:
-   1. Envie seus .glb para assets/meus-modelos/
-   2. Edite ACERVO: titulo, arquivo, altura (m), descricao, credito.
-   3. Commit → aguarde ~1 min → recarregue.  Compartilhe o link (ou o QR do índice)!
-  ============================================================
--->
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Projeto final · Mostruário 3D — Curso A-Frame</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bolha - FURG</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #8ec5f0; }
+    a-scene { position: fixed; top: 0; left: 0; width: 100%; height: 100%; }
+  </style>
+
   <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
   <script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-extras@7.7.0/dist/aframe-extras.controls.min.js"></script>
   <script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-extras@7.7.0/dist/aframe-extras.misc.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/aframe-environment-component@1.5.0/dist/aframe-environment-component.min.js"></script>
   <script src="../js/curso-utilitarios.js"></script>
-  <style>
-    .voltar { position: fixed; top: 12px; left: 12px; z-index: 10; font: 600 14px system-ui, sans-serif;
-              background: rgba(17,24,39,.85); color: #fff; padding: 8px 12px; border-radius: 8px; text-decoration: none; }
-  </style>
 
   <script>
-    /* ------------------------------------------------------------------
-       Componente "peca-do-acervo": monta pedestal + modelo + título + painel.
-       Recebe os dados de um item do ACERVO e cria as entidades filhas.
-       ------------------------------------------------------------------ */
-    AFRAME.registerComponent('peca-do-acervo', {
+    /* Cada ponto do arco da frente desce em linha reta até uma barra reta no chão.
+       O perfil lateral é uma parábola (curva quadrática):
+       fatorDeAltura = 1 - inclinacaoNoTopo*avanco - (1 - inclinacaoNoTopo)*avanco².
+       inclinacaoNoTopo = 0 -> vértice no topo (rampa convexa, plana no alto e mais íngreme embaixo);
+       inclinacaoNoTopo = 2 -> vértice no chão (começa íngreme e vai achatando até o chão). */
+    AFRAME.registerGeometry('superficie-frontal', {
       schema: {
-        titulo:    { type: 'string' },
-        arquivo:   { type: 'string' },
-        altura:    { type: 'number', default: 1 },
-        descricao: { type: 'string', default: '' },
-        credito:   { type: 'string', default: '' },
-        cor:       { type: 'color', default: '#334155' }
+        raio: { default: 7 },
+        profundidade: { default: 9 },
+        inclinacaoNoTopo: { default: 0 },
+        segmentosDoArco: { default: 48 },
+        segmentosDeProfundidade: { default: 24 }
       },
-      init: function () {
-        var d = this.data, el = this.el;
-        var FONTE = '../assets/fontes/dejavu-pt-sdf.json';
+      init: function (dados) {
+        var posicoes = [];
+        var indices = [];
+        var colunas = dados.segmentosDoArco + 1;
+        for (var linha = 0; linha <= dados.segmentosDeProfundidade; linha++) {
+          var avanco = linha / dados.segmentosDeProfundidade;
+          var fatorDeAltura = 1 - dados.inclinacaoNoTopo * avanco - (1 - dados.inclinacaoNoTopo) * avanco * avanco;
+          for (var coluna = 0; coluna <= dados.segmentosDoArco; coluna++) {
+            var angulo = Math.PI * coluna / dados.segmentosDoArco;
+            posicoes.push(
+              dados.raio * Math.cos(angulo),
+              dados.raio * Math.sin(angulo) * fatorDeAltura,
+              dados.profundidade * avanco * .5
+            );
+          }
+        }
+        for (var l = 0; l < dados.segmentosDeProfundidade; l++) {
+          for (var c = 0; c < dados.segmentosDoArco; c++) {
+            var a = l * colunas + c, b = a + 1, d = a + colunas, e = d + 1;
+            indices.push(a, d, b, b, d, e);
+          }
+        }
+        this.geometry = new THREE.BufferGeometry();
+        this.geometry.setAttribute('position', new THREE.Float32BufferAttribute(posicoes, 3));
+        this.geometry.setIndex(indices);
+        this.geometry.computeVertexNormals();
+      }
+    });
 
-        // Pedestal (cilindro baixo) — clicável para abrir/fechar o painel
-        var pedestal = document.createElement('a-cylinder');
-        pedestal.setAttribute('radius', 0.55);
-        pedestal.setAttribute('height', 0.4);
-        pedestal.setAttribute('position', '0 0.2 0');
-        pedestal.setAttribute('material', { color: d.cor, roughness: 0.6 });
-        pedestal.setAttribute('shadow', 'cast: true; receive: true');
-        pedestal.classList.add('clicavel');
-        el.appendChild(pedestal);
-
-        // Modelo: ajustar-tamanho resolve a escala, qualquer que seja a unidade do arquivo
-        var modelo = document.createElement('a-entity');
-        modelo.setAttribute('gltf-model', 'url(' + d.arquivo + ')');
-        modelo.setAttribute('position', '0 0.4 0');
-        modelo.setAttribute('ajustar-tamanho', { altura: d.altura });
-        modelo.setAttribute('shadow', 'cast: true');
-        modelo.classList.add('clicavel');
-        el.appendChild(modelo);
-
-        // Título acima do modelo
-        var titulo = document.createElement('a-entity');
-        titulo.setAttribute('position', { x: 0, y: 0.4 + d.altura + 0.25, z: 0 });
-        titulo.setAttribute('text', { value: d.titulo, font: FONTE, align: 'center', width: 2, wrapCount: 22, color: '#FFFFFF' });
-        el.appendChild(titulo);
-
-        // Painel de informações (escondido até clicar)
-        var painel = document.createElement('a-entity');
-        painel.setAttribute('position', { x: 0, y: 0.4 + d.altura * 0.5 + 0.2, z: 0.75 });
-        painel.setAttribute('visible', false);
-        painel.innerHTML =
-          '<a-plane width="1.5" height="0.85" material="color: #0F172A; opacity: 0.92; transparent: true"></a-plane>';
-        var texto = document.createElement('a-entity');
-        texto.setAttribute('position', '0 0 0.01');
-        texto.setAttribute('text', { value: d.titulo + '\n\n' + d.descricao + '\n\n' + d.credito,
-                                     font: FONTE, align: 'center', width: 1.4, wrapCount: 32, color: '#E2E8F0' });
-        painel.appendChild(texto);
-        el.appendChild(painel);
-
-        // Clique no pedestal ou no modelo: mostra/esconde o painel
-        var alternar = function () { painel.setAttribute('visible', !painel.getAttribute('visible')); };
-        pedestal.addEventListener('click', alternar);
-        modelo.addEventListener('click', alternar);
+    /* Geometria "segmento-abaulado": meia superfície de revolução (metade de cima) em torno do eixo Z.
+       O raio varia ao longo do comprimento como uma parábola: vale raioNasExtremidades nas
+       duas pontas (onde ficam as nervuras) e cresce até raioNasExtremidades + abaulamento no meio. */
+    AFRAME.registerGeometry('segmento-abaulado', {
+      schema: {
+        comprimento: { default: 5 },
+        raioNasExtremidades: { default: 7 },
+        abaulamento: { default: 0.4 },
+        segmentosDoArco: { default: 48 },
+        segmentosDeComprimento: { default: 12 }
+      },
+      init: function (dados) {
+        var posicoes = [];
+        var indices = [];
+        var colunas = dados.segmentosDoArco + 1;
+        for (var linha = 0; linha <= dados.segmentosDeComprimento; linha++) {
+          var posicaoRelativa = linha / dados.segmentosDeComprimento;
+          var distanciaDoCentro = 2 * posicaoRelativa - 1;
+          var raioNestaPosicao = dados.raioNasExtremidades +
+            dados.abaulamento * (1 - distanciaDoCentro * distanciaDoCentro);
+          for (var coluna = 0; coluna <= dados.segmentosDoArco; coluna++) {
+            var angulo = Math.PI * coluna / dados.segmentosDoArco;
+            posicoes.push(
+              raioNestaPosicao * Math.cos(angulo),
+              raioNestaPosicao * Math.sin(angulo),
+              dados.comprimento * (posicaoRelativa - 0.5)
+            );
+          }
+        }
+        for (var l = 0; l < dados.segmentosDeComprimento; l++) {
+          for (var c = 0; c < dados.segmentosDoArco; c++) {
+            var a = l * colunas + c, b = a + 1, d = a + colunas, e = d + 1;
+            indices.push(a, d, b, b, d, e);
+          }
+        }
+        this.geometry = new THREE.BufferGeometry();
+        this.geometry.setAttribute('position', new THREE.Float32BufferAttribute(posicoes, 3));
+        this.geometry.setIndex(indices);
+        this.geometry.computeVertexNormals();
+      }
+    });
+    AFRAME.registerComponent('cerca', {
+      init() {
+        const grp = new THREE.Group(), X = 8.5, Z = 20, FH = 2;
+        const post = new THREE.MeshStandardMaterial({ color: '#5d6b5a' });
+        const mesh = new THREE.MeshBasicMaterial({ color: '#8a9096', transparent: true, opacity: .28, side: THREE.DoubleSide });
+        const sides = [[-X,-Z,X,-Z],[X,-Z,X,Z],[X,Z,-X,Z],[-X,Z,-X,-Z]];
+        sides.forEach(([x1,z1,x2,z2]) => {
+          const len = Math.hypot(x2-x1, z2-z1), n = Math.round(len / 3);
+          for (let i = 0; i <= n; i++) {
+            const p = new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,FH,6), post);
+            p.position.set(x1+(x2-x1)*i/n, FH/2, z1+(z2-z1)*i/n); grp.add(p);
+          }
+          const ang = Math.atan2(x2-x1, z2-z1);
+          const mid = [(x1+x2)/2, (z1+z2)/2];
+          const pl = new THREE.Mesh(new THREE.PlaneGeometry(len, FH-.3), mesh);
+          pl.position.set(mid[0], FH/2, mid[1]); pl.rotation.y = ang + Math.PI/2; grp.add(pl);
+          [FH-.05, .3].forEach(y => {
+            const r = new THREE.Mesh(new THREE.BoxGeometry(.05,.05,len), post);
+            r.position.set(mid[0], y, mid[1]); r.rotation.y = ang; grp.add(r);
+          });
+        });
+        this.el.setObject3D('mesh', grp);
       }
     });
   </script>
 </head>
 <body>
-  <a class="voltar" href="../index.html">← Índice do curso</a>
-
   <a-scene xr-mode-ui="XRMode: xr"
            webxr="optionalFeatures: local-floor"
            renderer="antialias: true; foveationLevel: 1"
            shadow="type: pcf"
            reflection="directionalLight: #sol"
            cursor="rayOrigin: mouse" raycaster="objects: .clicavel">
+    <!-- Terreno -->
+    <a-plane id="gramado" rotation="-90 0 0" width="80" height="80" color="#6aa84f"></a-plane>
+    <a-plane id="base-de-concreto" rotation="-90 0 0" position="0 0.02 0" width="15" height="40" color="#8d8d8d"></a-plane>
 
-    <!-- Ambiente: escondido em RA -->
-    <a-entity hide-on-enter-ar environment="preset: starry; lighting: none; ground: hills; groundColor: #1E293B; groundColor2: #0F172A; grid: dots; gridColor: #38BDF8; dressingAmount: 40"></a-entity>
+    <a-entity id="bolha">
+      <!-- Corpo: seis segmentos de 5 m entre as nervuras, cada um abaulado em parábola -->
+      <a-entity class="segmento-do-corpo" position="0 0 12.5"  geometry="primitive: segmento-abaulado; comprimento: 5; raioNasExtremidades: 7; abaulamento: -0.3" material="color: #898989; side: double; roughness: 1"></a-entity>
+      <a-entity class="segmento-do-corpo" position="0 0 7.5"   geometry="primitive: segmento-abaulado; comprimento: 5; raioNasExtremidades: 7; abaulamento: -0.3" material="color: #898989; side: double; roughness: 1"></a-entity>
+      <a-entity class="segmento-do-corpo" position="0 0 2.5"   geometry="primitive: segmento-abaulado; comprimento: 5; raioNasExtremidades: 7; abaulamento: -0.3" material="color: #b9bdc6; side: double; roughness: 1"></a-entity>
+      <a-entity class="segmento-do-corpo" position="0 0 -2.5"  geometry="primitive: segmento-abaulado; comprimento: 5; raioNasExtremidades: 7; abaulamento: -0.3" material="color: #b9bdc6; side: double; roughness: 1"></a-entity>
+      <a-entity class="segmento-do-corpo" position="0 0 -7.5"  geometry="primitive: segmento-abaulado; comprimento: 5; raioNasExtremidades: 7; abaulamento: -0.3" material="color: #b9bdc6; side: double; roughness: 1"></a-entity>
+      <a-entity class="segmento-do-corpo" position="0 0 -12.5" geometry="primitive: segmento-abaulado; comprimento: 5; raioNasExtremidades: 7; abaulamento: -0.3" material="color: #b9bdc6; side: double; roughness: 1"></a-entity>
 
-    <!-- Rig do usuário -->
-    <a-entity id="rig" position="0 0 4"
-              movement-controls="controls: checkpoint, gamepad, trackpad, keyboard, touch; speed: 0.15"
-              checkpoint-controls="mode: animate; animateSpeed: 6">
-      <a-entity camera position="0 1.6 0" look-controls>
-        <a-cursor raycaster="objects: .clicavel" fuse-timeout="1500" color="#FFFFFF"></a-cursor>
+      <!-- Lonas da frente e dos fundos -->
+      <a-entity id="lona-da-frente" position="0 0 15"
+        geometry="primitive: superficie-frontal; raio: 7; profundidade: 6; inclinacaoNoTopo: 2"
+        material="color: #898989; side: double; roughness: 1">
+          <!-- Blocos de concreto (coordenadas locais: z = 0 é o último arco; a barra da lona fica em z = 6) -->
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="-6.5 0.15 3" color="#77756f"></a-box>
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="-5 0.15 3" color="#77756f"></a-box>
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="-2.5 0.15 3" color="#77756f"></a-box>
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="0 0.15 3" color="#77756f"></a-box>
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="2.5 0.15 3" color="#77756f"></a-box>
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="5 0.15 3" color="#77756f"></a-box>
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="6.5 0.15 3" color="#77756f"></a-box>
+          <!-- Cabos retos: do topo de cada bloco até o arco (z local = 0) -->
+          <a-entity class="cabo-da-lona" line="start: -6.5 0.3 3; end: -6.5 2.65 0; color: #898989"></a-entity>
+          <a-entity class="cabo-da-lona" line="start: -5 0.3 3; end: -5 4.95 0; color: #898989"></a-entity>
+          <a-entity class="cabo-da-lona" line="start: -2.5 0.3 3; end: -2.5 6.59 0; color: #898989"></a-entity>
+          <a-entity class="cabo-da-lona" line="start: 0 0.3 3; end: 0 7.05 0; color: #898989"></a-entity>
+          <a-entity class="cabo-da-lona" line="start: 2.5 0.3 3; end: 2.5 6.59 0; color: #898989"></a-entity>
+          <a-entity class="cabo-da-lona" line="start: 5 0.3 3; end: 5 4.95 0; color: #898989"></a-entity>
+          <a-entity class="cabo-da-lona" line="start: 6.5 0.3 3; end: 6.5 2.65 0; color: #898989"></a-entity>
       </a-entity>
-      <a-entity laser-controls="hand: left"  raycaster="objects: .clicavel; far: 30"></a-entity>
-      <a-entity laser-controls="hand: right" raycaster="objects: .clicavel; far: 30"></a-entity>
+      <a-entity id="lona-do-fundo" position="0 0 -15" rotation="0 180 0"
+        geometry="primitive: superficie-frontal; raio: 7; profundidade: 6; inclinacaoNoTopo: 2"
+        material="color: #b9bdc6; side: double; roughness: 1">
+          <!-- Blocos de concreto (coordenadas locais: z = 0 é o último arco; a barra da lona fica em z = 6) -->
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="-6.5 0.15 3" color="#77756f"></a-box>
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="-5 0.15 3" color="#77756f"></a-box>
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="-2.5 0.15 3" color="#77756f"></a-box>
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="0 0.15 3" color="#77756f"></a-box>
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="2.5 0.15 3" color="#77756f"></a-box>
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="5 0.15 3" color="#77756f"></a-box>
+          <a-box class="bloco-de-concreto" width="0.4" height="0.2" depth="0.4" position="6.5 0.15 3" color="#77756f"></a-box>
+          <!-- Cabos retos: do topo de cada bloco até o arco (z local = 0) -->
+          <a-entity class="cabo-da-lona" line="start: -6.5 0.3 3; end: -6.5 2.65 0; color: #898989"></a-entity>
+          <a-entity class="cabo-da-lona" line="start: -5 0.3 3; end: -5 4.95 0; color: #898989"></a-entity>
+          <a-entity class="cabo-da-lona" line="start: -2.5 0.3 3; end: -2.5 6.59 0; color: #898989"></a-entity>
+          <a-entity class="cabo-da-lona" line="start: 0 0.3 3; end: 0 7.05 0; color: #898989"></a-entity>
+          <a-entity class="cabo-da-lona" line="start: 2.5 0.3 3; end: 2.5 6.59 0; color: #898989"></a-entity>
+          <a-entity class="cabo-da-lona" line="start: 5 0.3 3; end: 5 4.95 0; color: #898989"></a-entity>
+          <a-entity class="cabo-da-lona" line="start: 6.5 0.3 3; end: 6.5 2.65 0; color: #898989"></a-entity>
+      </a-entity>
+
+      <!-- Nervuras em arco -->
+      <a-torus class="nervura-do-corpo" radius="7.00" radius-tubular="0.02" arc="180" position="0 0 15"  color="#898989"></a-torus>
+      <a-torus class="nervura-do-corpo" radius="7.00" radius-tubular="0.02" arc="180" position="0 0 10"  color="#898989"></a-torus>
+      <a-torus class="nervura-do-corpo" radius="7.00" radius-tubular="0.02" arc="180" position="0 0 5"   color="#898989"></a-torus>
+      <a-torus class="nervura-do-corpo" radius="7.00" radius-tubular="0.02" arc="180" position="0 0 0"   color="#898989"></a-torus>
+      <a-torus class="nervura-do-corpo" radius="7.00" radius-tubular="0.02" arc="180" position="0 0 -5"  color="#898989"></a-torus>
+      <a-torus class="nervura-do-corpo" radius="7.00" radius-tubular="0.02" arc="180" position="0 0 -10" color="#898989"></a-torus>
+      <a-torus class="nervura-do-corpo" radius="7.00" radius-tubular="0.02" arc="180" position="0 0 -15" color="#898989"></a-torus>
+
+      <a-entity id="anexo-entrada" position="6 0 -3" >
+        <!-- paredes -->
+        <a-box width="3.2" height="3.3" depth="13" position="0 1.65 0" color="#eeeeea"></a-box>
+        <!-- telhado -->
+        <a-box width="3.2" height=".25" depth="13" position=".2 3.45 0" color="#eeeeea" rotation="0 0 0"></a-box>
+        <!-- porta  -->
+        <a-box position="1.62 1.5 -5.40" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
+        <a-box position="1.62 1.5 -3.24" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
+        <a-box position="1.62 1.5 -1.08" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
+        <a-box position="1.62 1.5 1.08" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
+        <a-box position="1.62 1.5 3.24" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
+        <a-box position="1.62 1.5 5.40" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
+      </a-entity>
+      <a-entity id="anexo" position="-6 0 -3" rotation="0 180 0">
+        <!-- paredes -->
+        <a-box width="3.2" height="3.3" depth="13" position="0 1.65 0" color="#eeeeea"></a-box>
+        <!-- telhado -->
+        <a-box width="3.2" height=".25" depth="13" position=".2 3.45 0" color="#eeeeea" rotation="0 0 0"></a-box>
+        <!-- portas -->
+        <a-box position="1.62 1.5 -5.40" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
+        <a-box position="1.62 1.5 -3.24" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
+        <a-box position="1.62 1.5 -1.08" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
+        <a-box position="1.62 1.5 1.08" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
+        <a-box position="1.62 1.5 3.24" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
+        <a-box position="1.62 1.5 5.40" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
+      </a-entity>
     </a-entity>
 
-    <!-- O acervo é inserido aqui pelo script -->
-    <a-entity id="acervo"></a-entity>
+    <a-entity id="cerca" cerca></a-entity>
 
-    <!-- Disco central de teletransporte -->
-    <a-cylinder hide-on-enter-ar class="clicavel" checkpoint position="0 0.02 1.5" radius="0.45" height="0.04"
-                material="color: #38BDF8; opacity: 0.6; transparent: true; emissive: #0EA5E9"></a-cylinder>
+    <!-- Observador (ponto de vista semelhante ao da foto) -->
+    <a-entity id="posicao-do-observador" position="8 0 38" rotation="0 15 0">
+      <a-camera position="0 1.6 0" wasd-controls="acceleration: 40"></a-camera>
+    </a-entity>
 
-    <!-- Título da exposição -->
-    <a-entity id="titulo-expo" position="0 3.2 -4.5"
-              text="value: MOSTRUÁRIO 3D\nde Fulana de Tal; font: ../assets/fontes/dejavu-pt-sdf.json; align: center; width: 6; wrapCount: 22; color: #F8FAFC"></a-entity>
-
-    <!-- Luzes -->
-    <a-entity hide-on-enter-ar light="type: hemisphere; color: #CBD5E1; groundColor: #1E293B; intensity: 1"></a-entity>
-    <a-entity id="sol" position="3 6 4"
-              light="type: directional; intensity: 2; castShadow: true; shadowCameraLeft: -8; shadowCameraRight: 8; shadowCameraTop: 8; shadowCameraBottom: -8"></a-entity>
   </a-scene>
-
-  <script>
-    /* ==================================================================
-       ACERVO — EDITE AQUI! Cada objeto vira um pedestal.
-       arquivo: caminho do .glb (relativo a esta página)
-       altura:  altura desejada do modelo, em metros
-       ================================================================== */
-    var ACERVO = [
-      { titulo: 'Astronauta', arquivo: '../assets/modelos/astronauta.glb', altura: 1.8,
-        descricao: 'Traje de atividade extraveicular.', credito: 'NASA 3D Resources (uso livre)', cor: '#1E3A8A' },
-      { titulo: 'Telescópio Hubble', arquivo: '../assets/modelos/hubble.glb', altura: 1.6,
-        descricao: 'Telescópio espacial lançado em 1990.', credito: 'NASA 3D Resources (uso livre)', cor: '#334155' },
-      { titulo: 'Acoplamento de flanges', arquivo: '../assets/modelos/acoplamento.glb', altura: 0.6,
-        descricao: 'Peça CAD modelada em mm, exportada STEP → GLB.', credito: 'Modelo do curso (CC0)', cor: '#78350F' },
-      { titulo: 'Lanterna', arquivo: '../assets/modelos/lanterna.glb', altura: 1.5,
-        descricao: 'glTF otimizado: texturas em WebP (9,6 MB → 0,44 MB).', credito: 'Khronos glTF Sample Assets (CC0 / CC-BY 4.0)', cor: '#14532D' },
-      { titulo: 'Raposa', arquivo: '../assets/modelos/raposa.glb', altura: 0.7,
-        descricao: 'Modelo com esqueleto e animações (Survey, Walk, Run).', credito: 'PixelMannen (CC0), tomkranis e AsoboStudio/scurest (CC-BY 4.0)', cor: '#7C2D12' }
-    ];
-
-    // Distribui as peças num arco de frente para o visitante
-    var raio = 4.5, abertura = 110;   // graus
-    var acervoEl = document.getElementById('acervo');
-    ACERVO.forEach(function (item, i) {
-      var n = ACERVO.length;
-      var ang = (n === 1 ? 0 : (-abertura / 2 + abertura * i / (n - 1))) * Math.PI / 180;
-      var x = raio * Math.sin(ang), z = -raio * Math.cos(ang) + 1.5;
-      var peca = document.createElement('a-entity');
-      peca.setAttribute('position', { x: x, y: 0, z: z });
-      peca.setAttribute('rotation', { x: 0, y: -ang * 180 / Math.PI, z: 0 });   // vira para o centro
-      peca.setAttribute('peca-do-acervo', item);
-      acervoEl.appendChild(peca);
-      // Disco de teletransporte em frente a cada peça
-      var disco = document.createElement('a-cylinder');
-      disco.setAttribute('class', 'clicavel');
-      disco.setAttribute('checkpoint', '');
-      disco.setAttribute('hide-on-enter-ar', '');
-      disco.setAttribute('position', { x: x * 0.62, y: 0.02, z: z * 0.62 + 0.6 });
-      disco.setAttribute('radius', 0.35); disco.setAttribute('height', 0.04);
-      disco.setAttribute('material', 'color: #38BDF8; opacity: 0.45; transparent: true; emissive: #0EA5E9');
-      acervoEl.appendChild(disco);
-    });
-  </script>
 </body>
 </html>
