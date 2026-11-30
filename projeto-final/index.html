@@ -11,7 +11,7 @@
 
   <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
   <script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-extras@7.7.0/dist/aframe-extras.controls.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-extras@7.7.0/dist/aframe-extras.misc.min.js"></script>
+  <script src="//cdn.jsdelivr.net/gh/donmccurdy/aframe-extras@v6.1.1/dist/aframe-extras.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/aframe-environment-component@1.5.0/dist/aframe-environment-component.min.js"></script>
   <script src="../js/curso-utilitarios.js"></script>
 
@@ -126,7 +126,7 @@
   </script>
 </head>
 <body>
-  <a-scene xr-mode-ui="XRMode: xr"
+  <a-scene xr-mode-ui="XRMode: vr"
            webxr="optionalFeatures: local-floor"
            renderer="antialias: true; foveationLevel: 1"
            shadow="type: pcf"
@@ -196,7 +196,7 @@
       <a-torus class="nervura-do-corpo" radius="7.00" radius-tubular="0.02" arc="180" position="0 0 -10" color="#898989"></a-torus>
       <a-torus class="nervura-do-corpo" radius="7.00" radius-tubular="0.02" arc="180" position="0 0 -15" color="#898989"></a-torus>
 
-      <a-entity id="anexo-entrada" position="6 0 -3" >
+      <a-entity id="anexo-entrada" position="5.5 0 -3" >
         <!-- paredes -->
         <a-box width="3.2" height="3.3" depth="13" position="0 1.65 0" color="#eeeeea"></a-box>
         <!-- telhado -->
@@ -209,7 +209,7 @@
         <a-box position="1.62 1.5 3.24" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
         <a-box position="1.62 1.5 5.40" width=".05" height="2.9" depth="2.1" color="#f5f5f2"></a-box>
       </a-entity>
-      <a-entity id="anexo" position="-6 0 -3" rotation="0 180 0">
+      <a-entity id="anexo" position="-5.5 0 -3" rotation="0 180 0">
         <!-- paredes -->
         <a-box width="3.2" height="3.3" depth="13" position="0 1.65 0" color="#eeeeea"></a-box>
         <!-- telhado -->
@@ -227,8 +227,8 @@
     <a-entity id="cerca" cerca></a-entity>
 
     <!-- Observador (ponto de vista semelhante ao da foto) -->
-    <a-entity id="posicao-do-observador" position="8 0 38" rotation="0 15 0">
-      <a-camera position="0 1.6 0" wasd-controls="acceleration: 40"></a-camera>
+    <a-entity id="posicao-do-observador" movement-controls="fly: true" position="8 0 38" rotation="0 15 0">
+      <a-camera position="0 1.6 0" look-controls wasd-controls="acceleration: 40"></a-camera>
     </a-entity>
 
   </a-scene>
